@@ -1,0 +1,67 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"/><title>لوحة المدير</title>
+<style>
+:root{--brand:#4f46e5;}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto;background:#f6f7fb;margin:0;color:#111}
+.header{display:flex;justify-content:space-between;align-items:center;padding:14px 22px;background:#fff;box-shadow:0 1px 0 #eee;position:sticky;top:0}
+.header .nav a{margin:0 8px;text-decoration:none;color:#111;font-weight:600}
+.header .nav a.active{color:var(--brand)}
+button{padding:8px 12px;border:none;border-radius:10px;background:var(--brand);color:#fff;cursor:pointer}
+.container{padding:22px;max-width:1100px;margin:auto}
+.card{background:#fff;border-radius:16px;padding:16px;box-shadow:0 6px 16px rgba(0,0,0,.05);margin-bottom:16px}
+.table{width:100%;border-collapse:collapse}.table th,.table td{padding:8px;border-bottom:1px solid #eee;text-align:right}
+input,textarea{width:100%;padding:10px;border:1px solid #ddd;border-radius:10px}
+.badge{padding:4px 8px;border-radius:8px;background:#eef;display:inline-block}
+</style>
+<div class="header">
+  <div class="nav"><span>لوحة المدير</span></div>
+  <div class="right">
+    <span id="who"></span>
+    <span id="bell" class="badge" title="مهام جديدة" style="display:none">🔔</span>
+    <button onclick="logout()">تسجيل الخروج</button>
+  </div>
+</div>
+<div class="container">
+  <div class="card">
+    <h2>مهامي اليوم</h2>
+    <table class="table" id="tasks"></table>
+  </div>
+  <div class="card">
+    <h2>تقرير المبيعات اليومي</h2>
+    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px">
+      <div><label>التاريخ</label><input id="s_date" type="date"></div>
+      <div><label>إجمالي المبيعات</label><input id="s_total" type="number" step="0.01"></div>
+      <div><label>النقد المودع</label><input id="s_dep" type="number" step="0.01"></div>
+      <div><label>غير المودع</label><input id="s_undep" type="number" step="0.01"></div>
+      <div><label>المرتجع</label><input id="s_ret" type="number" step="0.01"></div>
+      <div><label>صافي النقد (يُحسب تلقائيًا)</label><input id="s_net" type="number" step="0.01" readonly></div>
+    </div>
+    <label>ملاحظات</label><textarea id="s_notes" rows="2"></textarea>
+    <br><button onclick="sendSales()">إرسال</button>
+  </div>
+  <div class="card">
+    <h2>تقاريري</h2>
+    <table class="table" id="mysales"></table>
+  </div>
+</div>
+<script>
+if(localStorage.role!=='manager') location.href='/static/login.html';
+const token = localStorage.token;
+function logout(){localStorage.clear();location.href='/static/login.html';}
+async function api(path, options={}){
+  options.headers=Object.assign({'Content-Type':'application/json','Authorization':'Bearer '+token},options.headers||{});
+  const res=await fetch(path,options);
+  if(res.status===401){localStorage.clear();location.href='/static/login.html';return;}
+  if(!res.ok){const t=await res.text(); alert('خطأ: '+t); throw new Error(t);} return res.json();
+}
+document.addEventListener('DOMContentLoaded',()=>{ document.getElementById('who').textContent='مدير الفرع'; s_date.valueAsDate=new Date(); });
+function fmt(n){return Intl.NumberFormat('ar-SA',{maximumFractionDigits:0}).format(n||0)}
+async function loadTasks(){ const items = await api('/tasks?scope=today'); tasks.innerHTML = `<tr><th>#</th><th>العنوان</th><th>الاستحقاق</th><th>الحالة</th><th>إجراء</th></tr>`+ items.map((t,i)=>`<tr><td>${i+1}</td><td>${t.title}</td><td>${t.due_date||''}</td><td>${t.status}</td><td>${t.status==='pending'?'<button onclick="done('+t.id+')">إنجاز</button>':''}</td></tr>`).join(''); }
+async function done(id){ await api('/tasks/'+id+'/complete',{method:'PATCH'}); await loadTasks(); }
+async function pollNew(){ try{ const items = await api('/tasks?scope=today'); const hasPending = items.some(t => t.status==='pending'); bell.style.display = hasPending ? 'inline-block' : 'none'; }catch(e){} }
+setInterval(pollNew, 15000);
+async function sendSales(){ const payload = { date: s_date.value, total_sales: Number(s_total.value||0), cash_deposited: Number(s_dep.value||0), cash_undeposited: Number(s_undep.value||0), returns_amount: Number(s_ret.value||0), net_cash: Number(s_net.value||0), notes: s_notes.value||null }; await api('/sales/',{method:'POST',body:JSON.stringify(payload)}); s_total.value=s_dep.value=s_undep.value=s_ret.value=s_net.value=''; s_notes.value=''; s_date.valueAsDate=new Date(); await mySales(); alert('تم الإرسال'); }
+function recalc(){ s_net.value=(Number(s_dep.value||0)+Number(s_undep.value||0)-Number(s_ret.value||0)).toFixed(2); }
+['input','change'].forEach(ev=>{ s_dep.addEventListener(ev,recalc); s_undep.addEventListener(ev,recalc); s_ret.addEventListener(ev,recalc); });
+async function mySales(){ const items = await api('/sales'); mysales.innerHTML = `<tr><th>التاريخ</th><th>الإجمالي</th><th>المودع</th><th>غير المودع</th><th>المرتجع</th><th>صافي النقد</th><th>ملاحظات</th></tr>`+ items.map(s=>`<tr><td>${s.date}</td><td>${s.total_sales}</td><td>${s.cash_deposited}</td><td>${s.cash_undeposited}</td><td>${s.returns_amount}</td><td>${s.net_cash}</td><td>${s.notes||''}</td></tr>`).join(''); }
+loadTasks(); mySales(); pollNew();
+</script>

@@ -1,0 +1,101 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"/><title>لوحة المالك — المهام</title>
+
+<div class="header">
+  <div class="nav">
+    <a href="/static/owner_tasks.html">المهام</a>
+    <a href="/static/owner_sales.html">المبيعات</a>
+  </div>
+  <div class="right">
+    <span id="who"></span>
+    <button onclick="logout()">تسجيل الخروج</button>
+  </div>
+</div>
+<style>
+:root{--brand:#4f46e5;}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto;background:#f6f7fb;margin:0;color:#111}
+.header{display:flex;justify-content:space-between;align-items:center;padding:14px 22px;background:#fff;box-shadow:0 1px 0 #eee;position:sticky;top:0}
+.header .nav a{margin:0 8px;text-decoration:none;color:#111;font-weight:600}
+.header .nav a.active{color:var(--brand)}
+button{padding:8px 12px;border:none;border-radius:10px;background:var(--brand);color:#fff;cursor:pointer}
+.container{padding:22px;max-width:1100px;margin:auto}
+.card{background:#fff;border-radius:16px;padding:16px;box-shadow:0 6px 16px rgba(0,0,0,.05);margin-bottom:16px}
+.table{width:100%;border-collapse:collapse}.table th,.table td{padding:8px;border-bottom:1px solid #eee;text-align:right}
+.badge{padding:4px 8px;border-radius:8px;background:#eef;display:inline-block}
+.label{font-size:12px;color:#666}.big{font-size:22px;font-weight:700;margin-top:6px}
+input,textarea,select{width:100%;padding:10px;border:1px solid #ddd;border-radius:10px}
+</style>
+<script>
+if(localStorage.role!=='owner'){location.href='/static/login.html';}
+const token=localStorage.token;
+function logout(){localStorage.clear();location.href='/static/login.html';}
+async function api(path, options={}){
+  options.headers=Object.assign({'Content-Type':'application/json','Authorization':'Bearer '+token},options.headers||{});
+  const res=await fetch(path,options);
+  if(res.status===401){localStorage.clear();location.href='/static/login.html';return;}
+  if(!res.ok){const t=await res.text(); alert('خطأ: '+t); throw new Error(t);} return res.json();
+}
+document.addEventListener('DOMContentLoaded',()=>{document.getElementById('who').textContent='مالك النظام';});
+</script>
+
+<script>document.addEventListener('DOMContentLoaded',()=>{document.querySelectorAll('.nav a')[0].classList.add('active');});</script>
+<div class="container">
+  <div class="card">
+    <h2>إنشاء مهمة جديدة</h2>
+    <label>العنوان</label><input id="t_title" placeholder="مثال: إغلاق الكاشير وإيداع المبلغ">
+    <label>الوصف</label><textarea id="t_desc" rows="2" placeholder="تفاصيل المهمة (اختياري)"></textarea>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:8px">
+      <div><label>تاريخ الاستحقاق</label><input id="t_due" type="date"></div>
+      <div><label>الفرع</label><select id="t_branch"></select></div>
+      <div><label>مدير الفرع</label><select id="t_assignee"></select></div>
+    </div>
+    <br><button onclick="createTask()">إنشاء</button>
+  </div>
+  <div class="card">
+    <h2>مهام اليوم</h2>
+    <table class="table" id="tasks"></table>
+  </div>
+  <div class="card">
+    <h2>المستخدمون</h2>
+    <div id="users"></div>
+    <details style="margin-top:8px"><summary>إضافة مستخدم</summary>
+      <label>اسم المستخدم</label><input id="u_username" placeholder="اسم دخول فريد">
+      <label>الاسم</label><input id="u_full" placeholder="اختياري">
+      <label>الدور</label><select id="u_role"><option value="manager">مدير فرع</option><option value="owner">مالك</option></select>
+      <label>كلمة المرور</label><input id="u_pass" type="password" placeholder="••••••••">
+      <button onclick="addUser()" style="margin-top:8px">إضافة</button>
+    </details>
+  </div>
+</div>
+<script>
+async function loadUsers(){
+  const items = await api('/users/');
+  users.innerHTML = items.map(u => `<div class="badge">${u.full_name||u.username} — ${u.role}</div>`).join(' ');
+  const managers = items.filter(u => u.role === 'manager');
+  t_assignee.innerHTML = managers.map(u => `<option value="${u.id}">${u.full_name||u.username}</option>`).join('');
+  if (managers.length===0) alert('لا توجد حسابات "مدير فرع" بعد — أضيفي مديراً أولاً من الأسفل.');
+}
+async function loadBranches(){ t_branch.innerHTML = `<option value="1">Main Branch</option>`; }
+async function loadTasks(){
+  const items = await api('/tasks?scope=today');
+  tasks.innerHTML = `<tr><th>#</th><th>العنوان</th><th>الفرع</th><th>المدير</th><th>الحالة</th><th>الاستحقاق</th></tr>` +
+    items.map((t,i)=>`<tr><td>${i+1}</td><td>${t.title}</td><td>${t.branch_id}</td><td>${t.assigned_to}</td><td>${t.status}</td><td>${t.due_date||''}</td></tr>`).join('');
+}
+async function createTask(){
+  const assigneeId = Number(t_assignee.value);
+  if(!assigneeId){ alert('اختر مدير الفرع أولاً'); return; }
+  const payload = { title:(t_title.value||'').trim(), description:(t_desc.value||'').trim()||null, due_date:t_due.value||null, assigned_to:assigneeId, branch_id:Number(t_branch.value||1) };
+  if(!payload.title){ alert('اكتب عنوان المهمة'); return; }
+  await api('/tasks/',{method:'POST',body:JSON.stringify(payload)});
+  t_title.value=''; t_desc.value=''; t_due.value=''; await loadTasks(); alert('تم إنشاء المهمة');
+}
+async function addUser(){
+  const roleMap = { "مدير فرع":"manager", "مالك":"owner", "manager":"manager", "owner":"owner" };
+  const roleVal = roleMap[u_role.value] || "manager";
+  const payload = { username:(u_username.value||'').trim(), full_name:(u_full.value||'').trim()||null, role:roleVal, password:(u_pass.value||'').toString() };
+  if(!payload.username || !payload.password){ alert('رجاء املئي اسم المستخدم وكلمة المرور'); return; }
+  await api('/users/',{method:'POST',body:JSON.stringify(payload)});
+  u_username.value = u_full.value = u_pass.value = ''; u_role.value='manager'; await loadUsers(); alert('تمت إضافة المستخدم');
+}
+loadUsers(); loadBranches(); loadTasks();
+</script>
+</html>

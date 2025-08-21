@@ -1,0 +1,63 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"/><title>لوحة المالك — المبيعات</title>
+
+<div class="header">
+  <div class="nav">
+    <a href="/static/owner_tasks.html">المهام</a>
+    <a href="/static/owner_sales.html">المبيعات</a>
+  </div>
+  <div class="right">
+    <span id="who"></span>
+    <button onclick="logout()">تسجيل الخروج</button>
+  </div>
+</div>
+<style>
+:root{--brand:#4f46e5;}
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto;background:#f6f7fb;margin:0;color:#111}
+.header{display:flex;justify-content:space-between;align-items:center;padding:14px 22px;background:#fff;box-shadow:0 1px 0 #eee;position:sticky;top:0}
+.header .nav a{margin:0 8px;text-decoration:none;color:#111;font-weight:600}
+.header .nav a.active{color:var(--brand)}
+button{padding:8px 12px;border:none;border-radius:10px;background:var(--brand);color:#fff;cursor:pointer}
+.container{padding:22px;max-width:1100px;margin:auto}
+.card{background:#fff;border-radius:16px;padding:16px;box-shadow:0 6px 16px rgba(0,0,0,.05);margin-bottom:16px}
+.table{width:100%;border-collapse:collapse}.table th,.table td{padding:8px;border-bottom:1px solid #eee;text-align:right}
+.badge{padding:4px 8px;border-radius:8px;background:#eef;display:inline-block}
+.label{font-size:12px;color:#666}.big{font-size:22px;font-weight:700;margin-top:6px}
+input,textarea,select{width:100%;padding:10px;border:1px solid #ddd;border-radius:10px}
+</style>
+<script>
+if(localStorage.role!=='owner'){location.href='/static/login.html';}
+const token=localStorage.token;
+function logout(){localStorage.clear();location.href='/static/login.html';}
+async function api(path, options={}){
+  options.headers=Object.assign({'Content-Type':'application/json','Authorization':'Bearer '+token},options.headers||{});
+  const res=await fetch(path,options);
+  if(res.status===401){localStorage.clear();location.href='/static/login.html';return;}
+  if(!res.ok){const t=await res.text(); alert('خطأ: '+t); throw new Error(t);} return res.json();
+}
+document.addEventListener('DOMContentLoaded',()=>{document.getElementById('who').textContent='مالك النظام';});
+</script>
+
+<script>document.addEventListener('DOMContentLoaded',()=>{document.querySelectorAll('.nav a')[1].classList.add('active');});</script>
+<div class="container">
+  <div class="card">
+    <h2>ملخص الأداء</h2>
+    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px">
+      <div class="card"><div class="label">إجمالي يومي</div><div class="big" id="m_daily">-</div></div>
+      <div class="card"><div class="label">إجمالي أسبوعي</div><div class="big" id="m_weekly">-</div></div>
+      <div class="card"><div class="label">إجمالي شهري</div><div class="big" id="m_monthly">-</div></div>
+      <div class="card"><div class="label">آخر 30 يوماً</div><div class="big" id="m_30">-</div></div>
+      <div class="card"><div class="label">إجمالي سنوي</div><div class="big" id="m_yearly">-</div></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>آخر التقارير</h2>
+    <table class="table" id="sales"></table>
+  </div>
+</div>
+<script>
+function fmt(n){return Intl.NumberFormat('ar-SA',{maximumFractionDigits:0}).format(n||0)}
+async function loadMetrics(){const m=await api('/metrics/summary'); m_daily.textContent=fmt(m.daily); m_weekly.textContent=fmt(m.weekly); m_monthly.textContent=fmt(m.monthly); m_30.textContent=fmt(m.last_30_days); m_yearly.textContent=fmt(m.yearly);}
+async function loadSales(){const items=await api('/sales?start=1900-01-01'); sales.innerHTML=`<tr><th>التاريخ</th><th>الإجمالي</th><th>المودع</th><th>غير المودع</th><th>المرتجع</th><th>صافي النقد</th><th>ملاحظات</th></tr>`+items.map(s=>`<tr><td>${s.date}</td><td>${s.total_sales}</td><td>${s.cash_deposited}</td><td>${s.cash_undeposited}</td><td>${s.returns_amount}</td><td>${s.net_cash}</td><td>${s.notes||''}</td></tr>`).join('');}
+loadMetrics(); loadSales();
+</script>
+</html>
